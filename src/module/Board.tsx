@@ -31,6 +31,19 @@ export default function Board() {
             tiles.push(tile);
         }
 
+        // ensure all bombs are planted
+        let i = 0;
+        while(planted < numBombs) {
+             const targetTile = tiles[i % total];
+            if (targetTile.isBomb) {
+                i++;
+                continue;
+            }; 
+            targetTile.isBomb = (Math.random() > 0.9);
+            if(targetTile.isBomb) planted++;
+            i++;
+        }
+
         setBombsPlanted(planted);
         setActiveBoardState(tiles);
     }, [])
@@ -39,8 +52,6 @@ export default function Board() {
         initBoard();
     }, [])
     
-    console.log(activeBoardState)
-    console.log(bombsPlanted)
     return (
         <div className={`grid grid-cols-8 w-fit gap-0.5 border-2 border-red-400 place-items-center justify-items-center bg-red-400`}>
             {activeBoardState.map((tile) => (
