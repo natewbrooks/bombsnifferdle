@@ -7,7 +7,7 @@ export interface Position {
 
 // 1-7 for number of bombs touched by the tile
 export type ThreatLevel = {
-    level: number | null;
+    level: number;
 }
 
 export interface Dimensions {

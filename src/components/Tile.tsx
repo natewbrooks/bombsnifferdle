@@ -24,6 +24,7 @@ export default function Tile({
             <div className="absolute text-[10px] top-0 right-1 text-white">({pos.x + "," + pos.y})</div>
             <div>{isBomb ? "bomb": ''}</div>
             <div>{isFlagged ? "flag" : ''}</div>
+            <div>{(!isBomb && threat) ? threat.level : ''}</div>
         </button>
     )
 }
