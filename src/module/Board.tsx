@@ -4,8 +4,8 @@ import Tile from "../components/Tile";
 
 export default function Board() {
     const [gameState, setGameState] = useState<GameState>('idle');
-    const [dimensions, setDimensions] = useState<Dimensions>({x: 4, y: 4});
-    const [numBombs, setNumBombs] = useState<number>(2); 
+    const [dimensions, setDimensions] = useState<Dimensions>({x: 8, y: 8});
+    const [numBombs, setNumBombs] = useState<number>(20); 
     const [activeBoardState, setActiveBoardState] = useState<Record<string, TileState>>({})
     const [flagsUsed, setFlagsUsed] = useState<number>(0);
     const [tilesRevealed, setTilesRevealed] = useState<number>(0);
@@ -64,26 +64,38 @@ export default function Board() {
     const detectThreatLevels = useCallback(() => {
         bombPositionsRef.current.forEach(bombPos => {
             const bomb = initBoardStateRef.current[bombPos]
-            let x = bomb.pos.x;
-            let y = bomb.pos.y;
-
-            for (let i = -1; i <= 1; i++) {
-                for (let j = -1; j <= 1; j++) {
-                    const newX = (x+i);
-                    const newY = (y+j);
-                    if (newX <= 0 || newX > dimensions.x) continue
-                    if (newY <= 0 || newY > dimensions.y) continue
-                    if ((bomb.pos.x == newX) && (bomb.pos.y == newY)) continue;
-
-                    const targetCoords = `${newX},${newY}`;
-                    if(initBoardStateRef.current[targetCoords]) initBoardStateRef.current[targetCoords].threat.level += 1;
-                }
-            }
-
+            checkNeighbors(bomb, (neighbor) => {
+                neighbor.threat.level += 1;
+            })
         });
     }, [])
     
+    /**
+     * For each valid neighbor tile provide a callback
+     * @param tile 
+     * @param cb 
+     */
+    const checkNeighbors = (tile: TileState, cb: (tile: TileState) => void) => {
+        let x = tile.pos.x;
+        let y = tile.pos.y;
 
+        for (let i = -1; i <= 1; i++) {
+            for (let j = -1; j <= 1; j++) {
+                const newX = (x+i);
+                const newY = (y+j);
+                if (newX <= 0 || newX > dimensions.x) continue
+                if (newY <= 0 || newY > dimensions.y) continue
+                if ((x == newX) && (y == newY)) continue;
+
+                const targetCoords = `${newX},${newY}`;
+                const target = initBoardStateRef.current[targetCoords];
+                if (target) {
+                    cb?.(target)
+                }
+            }
+        }
+    }
+    
     const setupNewGame = () => {
         setGameState('init')
         initBoard();
@@ -109,6 +121,8 @@ export default function Board() {
             console.log("GAME OVER")
             setGameState("game_over")
         }
+
+        if (tile.threat.level == 0) boomExplode(tile);
         
         updateTile(tile);
         tile.isRevealed = true;
@@ -139,6 +153,19 @@ export default function Board() {
         setFlagsUsed(prev => prev+ (tile.isFlagged ? 1 : -1));
     }
     
+    /**
+     * For each tile with 0 threat level, reveal it and its 0 threat neighbors
+     */
+    const boomExplode = (tile: TileState) => {
+        checkNeighbors(tile, (neighbor) => {
+            if (!neighbor.isRevealed && neighbor.threat.level == 0) {
+                neighbor.isRevealed = true;
+                updateTile(neighbor);
+                boomExplode(neighbor);
+            }
+        })
+    }
+
     // update active board state to reflect new tile
     const updateTile = (tile: TileState) => {
         const coords = `${tile.pos.x},${tile.pos.y}`;
