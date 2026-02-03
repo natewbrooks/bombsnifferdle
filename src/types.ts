@@ -15,12 +15,12 @@ export interface Dimensions {
     y: number;
 } 
 
-export type GameState = 'idle' | 'init' | 'in_game' | 'ended'
+export type GameState = 'idle' | 'init' | 'in_game' | 'won' | 'game_over'
 
 export class TileState {
     pos: Position = {x: 0, y: 0};
     threat: ThreatLevel = {level: 0};
-    isDestroyed: boolean = false;
+    isRevealed: boolean = false;
     isBomb: boolean = false;
     isFlagged: boolean = false;
 }
