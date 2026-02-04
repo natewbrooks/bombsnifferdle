@@ -1,1 +1,34 @@
+@import url('https://fonts.googleapis.com/css2?family=DynaPuff:wght@400..700&display=swap');
 @import "tailwindcss";
+
+@theme {  
+  --font-sans: "DynaPuff", sans; 
+}
+
+.bombomb-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -10;
+}
+
+.bombomb {
+  position: absolute;
+  opacity: 20%;
+  left: 100vw;
+  width: 316px;
+  height: auto;
+  animation-name: bombomb-move-left;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes bombomb-move-left {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-150vw);
+  }
+}
