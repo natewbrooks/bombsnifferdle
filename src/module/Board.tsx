@@ -138,10 +138,21 @@ export default function Board() {
             if (!neighbor.isRevealed && neighbor.threat.level == 0) {
                 neighbor.isRevealed = true;
                 updateTile(neighbor);
+                bumpRevealed();
                 boomExplode(board, neighbor);
             }
         })
     }
+
+    const bumpRevealed = () => {
+        setTilesRevealed(prev => {
+            const next = prev + 1;
+            if (next === (dimensions.x * dimensions.y) - numBombs) {
+            setGameState("won");
+            }
+            return next;
+        });
+    };
 
     // reveal
     const handleReveal = (e: any, tile: TileState) => {
@@ -153,20 +164,16 @@ export default function Board() {
         if (tile.isBomb) {
             console.log("GAME OVER")
             setGameState("game_over")
+            tile.isRevealed = true;
+            updateTile(tile);
+            return;
         }
-
-        if (tile.threat.level == 0) boomExplode(activeBoardStateRef.current, tile);
         
-        updateTile(tile);
         tile.isRevealed = true;
-        setTilesRevealed(prev => {
-            const next = prev + 1;
-            if (next === (dimensions.x * dimensions.y) - numBombs) {
-                setGameState("won");
-            }
-            return next;
-        });
-
+        updateTile(tile);
+        bumpRevealed();
+        
+        if (tile.threat.level == 0) boomExplode(activeBoardStateRef.current, tile);
     }
     
     // flag
