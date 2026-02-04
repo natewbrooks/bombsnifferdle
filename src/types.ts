@@ -23,4 +23,8 @@ export class TileState {
     isRevealed: boolean = false;
     isBomb: boolean = false;
     isFlagged: boolean = false;
+
+    toString() {
+        return `${this.pos.x},${this.pos.y}`
+    }
 }

@@ -13,8 +13,13 @@ export default function Board() {
     const cloneBoard = (board: Record<string, TileState>) => structuredClone(board);
     const initBoardStateRef = useRef<Record<string, TileState>>({});
     const bombPositionsRef = useRef<string[]>([]);
+    const activeBoardStateRef = useRef<Record<string, TileState>>({});
     
     const debugMode = true;
+
+    useEffect(() => {
+        activeBoardStateRef.current = activeBoardState;
+    }, [activeBoardState]);
 
     // add bombs first O(N)
     // for each bomb (starting top left and going to closest uncalc'd bomb), add 1 to the count of the tiles around it 
@@ -59,23 +64,18 @@ export default function Board() {
 
         initBoardStateRef.current = tiles;
         bombPositionsRef.current = bombs;
-    }, [])
+    }, [dimensions.x, dimensions.y, numBombs])
 
-    const detectThreatLevels = useCallback(() => {
-        bombPositionsRef.current.forEach(bombPos => {
-            const bomb = initBoardStateRef.current[bombPos]
-            checkNeighbors(bomb, (neighbor) => {
-                neighbor.threat.level += 1;
-            })
-        });
-    }, [])
-    
     /**
      * For each valid neighbor tile provide a callback
      * @param tile 
      * @param cb 
      */
-    const checkNeighbors = (tile: TileState, cb: (tile: TileState) => void) => {
+    const checkNeighbors = (
+        board: Record<string, TileState>,
+        tile: TileState,
+        cb: (tile: TileState) => void
+    ) => {
         let x = tile.pos.x;
         let y = tile.pos.y;
 
@@ -88,13 +88,24 @@ export default function Board() {
                 if ((x == newX) && (y == newY)) continue;
 
                 const targetCoords = `${newX},${newY}`;
-                const target = initBoardStateRef.current[targetCoords];
+                const target = board[targetCoords];
                 if (target) {
                     cb?.(target)
                 }
             }
         }
     }
+
+    const detectThreatLevels = useCallback(() => {
+        const board = initBoardStateRef.current;
+
+        bombPositionsRef.current.forEach(bombPos => {
+            const bomb = board[bombPos]
+            checkNeighbors(board, bomb, (neighbor) => {
+                neighbor.threat.level += 1;
+            })
+        });
+    }, [checkNeighbors])
     
     const setupNewGame = () => {
         setGameState('init')
@@ -110,6 +121,28 @@ export default function Board() {
         setupNewGame();
     }, [])
 
+    // update active board state to reflect new tile
+    const updateTile = (tile: TileState) => {
+        const coords = `${tile.pos.x},${tile.pos.y}`;
+        setActiveBoardState(prev => ({
+            ...prev,
+            [coords]: tile
+        }))
+    }
+
+    /**
+     * For each tile with 0 threat level, reveal it and its 0 threat neighbors
+     */
+    const boomExplode = (board: Record<string, TileState>, tile: TileState) => {
+        checkNeighbors(board, tile, (neighbor) => {
+            if (!neighbor.isRevealed && neighbor.threat.level == 0) {
+                neighbor.isRevealed = true;
+                updateTile(neighbor);
+                boomExplode(board, neighbor);
+            }
+        })
+    }
+
     // reveal
     const handleReveal = (e: any, tile: TileState) => {
         e.preventDefault();
@@ -122,7 +155,7 @@ export default function Board() {
             setGameState("game_over")
         }
 
-        if (tile.threat.level == 0) boomExplode(tile);
+        if (tile.threat.level == 0) boomExplode(activeBoardStateRef.current, tile);
         
         updateTile(tile);
         tile.isRevealed = true;
@@ -152,28 +185,6 @@ export default function Board() {
         updateTile(tile);
         setFlagsUsed(prev => prev+ (tile.isFlagged ? 1 : -1));
     }
-    
-    /**
-     * For each tile with 0 threat level, reveal it and its 0 threat neighbors
-     */
-    const boomExplode = (tile: TileState) => {
-        checkNeighbors(tile, (neighbor) => {
-            if (!neighbor.isRevealed && neighbor.threat.level == 0) {
-                neighbor.isRevealed = true;
-                updateTile(neighbor);
-                boomExplode(neighbor);
-            }
-        })
-    }
-
-    // update active board state to reflect new tile
-    const updateTile = (tile: TileState) => {
-        const coords = `${tile.pos.x},${tile.pos.y}`;
-        setActiveBoardState(prev => ({
-            ...prev,
-            [coords]: tile
-        }))
-    }
 
     // restart board to initial state
     const restartGame = () => {
@@ -186,11 +197,13 @@ export default function Board() {
     return (
         <div>
             <div>state: {gameState}</div>
-            <button onClick={restartGame}>Restart game</button>
-            <button onClick={setupNewGame}>New game</button>
+            <div className="flex justify-between">
+                <button onClick={restartGame} className="cursor-pointer">Restart game</button>
+                <button onClick={setupNewGame} className="cursor-pointer1">New game</button>
+            </div>
             <div 
             style={{grid: "grid-template", gridTemplateColumns: `repeat(${dimensions.x}, minmax(0, 1fr))`}}
-            className={`grid w-fit gap-0.5 border-2 border-red-400 place-items-center justify-items-center bg-red-400`}>
+            className={`grid w-fit gap-0.5 place-items-center justify-items-center`}>
                 {Object.values(activeBoardState).map((tile) => (
                     <Tile key={tile.pos.x+","+tile.pos.y} tile={tile} onFlag={handleFlag} onReveal={handleReveal}/>
                 ))}
