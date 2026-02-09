@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TileState, type Dimensions, type GameState, type Position } from "../types";
 import Tile from "../components/Tile";
+import { useGameState } from "../context/GameStateContext";
 
 export default function Board() {
-    const [gameState, setGameState] = useState<GameState>('idle');
+    const { gameState, setGameState } = useGameState();
     const [dimensions, setDimensions] = useState<Dimensions>({x: 8, y: 8});
     const [numBombs, setNumBombs] = useState<number>(20); 
     const [activeBoardState, setActiveBoardState] = useState<Record<string, TileState>>({})
@@ -15,8 +16,6 @@ export default function Board() {
     const bombPositionsRef = useRef<string[]>([]);
     const activeBoardStateRef = useRef<Record<string, TileState>>({});
     
-    const debugMode = true;
-
     useEffect(() => {
         activeBoardStateRef.current = activeBoardState;
     }, [activeBoardState]);
@@ -108,6 +107,7 @@ export default function Board() {
     }, [checkNeighbors])
     
     const setupNewGame = () => {
+        revealRunIdRef.current++;
         setGameState('init')
         initBoard();
         detectThreatLevels();
@@ -195,11 +195,40 @@ export default function Board() {
 
     // restart board to initial state
     const restartGame = () => {
+        revealRunIdRef.current++;
         setActiveBoardState(cloneBoard(initBoardStateRef.current));
         setFlagsUsed(0);
         setTilesRevealed(0);
         setGameState("in_game");
     }
+
+    const revealRunIdRef = useRef(0);
+
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+    const finishGame = useCallback(async () => {
+    const runId = ++revealRunIdRef.current;
+    const bombs = bombPositionsRef.current;
+
+    for (const pos of bombs) {
+        if (runId !== revealRunIdRef.current) return;
+
+        const t = activeBoardStateRef.current[pos];
+        if (!t) continue;
+        if (t.isRevealed) continue;
+
+        t.isRevealed = true;
+        updateTile(t);
+
+        await sleep(60);
+    }
+    }, [updateTile]);
+
+    useEffect(() => {
+        if (gameState === "game_over" || gameState === "won") {
+            finishGame();
+        }
+    }, [gameState, finishGame]);
 
     return (
         <div>
