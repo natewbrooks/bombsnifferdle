@@ -35,8 +35,6 @@ export default function BoardOptions({ settings, onChange, date, today, onDate, 
             <div className="flex flex-wrap justify-center gap-2">
                 <button className={tabClass(mode === 'daily')} aria-pressed={mode === 'daily'} onClick={() => onChange({mode: 'daily'})}>Daily</button>
                 <button className={tabClass(mode === 'free')} aria-pressed={mode === 'free'} onClick={() => onChange({mode: 'free'})}>Free play</button>
-                <button className={tabClass(settings.music)} aria-pressed={settings.music} onClick={() => onChange({music: !settings.music})}>Music</button>
-                <button className={tabClass(settings.sounds)} aria-pressed={settings.sounds} onClick={() => onChange({sounds: !settings.sounds})}>Sounds</button>
             </div>
             {mode === 'daily' ? (
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">

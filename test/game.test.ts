@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, createBoard, createDailyBoard, DAILY_DIMENSIONS, FIRST_DAY, getDayNumber, getNeighbors, getOpened, getRank, getScore, getShareText, getStreak, isSolvable, plantBombs } from '../src/game.ts'
+import { addDays, createBoard, createDailyBoard, DAILY_DIMENSIONS, FIRST_DAY, getCountdown, getDayNumber, getNeighbors, getOpened, getRank, getScore, getShareText, getStreak, isSolvable, plantBombs } from '../src/game.ts'
 import type { DailyResult } from '../src/types.ts'
 
 const layout = (date: string) => Object.values(createDailyBoard(date).board).map((tile) => tile.isBomb ? '*' : tile.threat.level).join('')
@@ -55,6 +55,12 @@ test('streaks count wins on the day, and today can still be open', () => {
     assert.equal(getStreak({...past, '2026-12-31': result(true, false)}, '2027-01-01'), 0)
     assert.equal(getStreak(past, '2027-01-02'), 0)
     assert.equal(getDayNumber(FIRST_DAY), 1)
+})
+
+test('countdown to midnight', () => {
+    assert.equal(getCountdown(new Date(2026, 11, 16, 15, 54, 51)), '08:05:09')
+    assert.equal(getCountdown(new Date(2026, 11, 31, 23, 59, 59)), '00:00:01')
+    assert.equal(getCountdown(new Date(2026, 11, 16)), '24:00:00')
 })
 
 test('share text', () => {

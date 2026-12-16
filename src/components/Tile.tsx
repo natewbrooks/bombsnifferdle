@@ -17,7 +17,7 @@ export default memo(function Tile({ tile, isGameOver, onReveal, onFlag }: TilePr
 
     return (
         <button
-            className={`${tile.isRevealed ? 'bg-white' : 'tile-hidden'} ${tile.isExploding ? 'z-10' : ''} tile flex items-center justify-center relative font-bold hover:opacity-90 hover:cursor-pointer active:scale-95 outline-none focus-visible:ring-2 focus-visible:ring-inset`}
+            className={`${tile.isRevealed ? '' : 'tile-hidden'} ${tile.isExploding ? 'z-10' : ''} tile flex items-center justify-center relative font-bold hover:opacity-90 hover:cursor-pointer active:scale-95`}
             onContextMenu={(e) => { e.preventDefault(); onFlag(tile.toString()) }}
             onClick={() => onReveal(tile.toString())}
         >

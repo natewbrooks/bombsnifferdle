@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS: Settings = {
     custom: {x: 12, y: 12, bombs: 20},
     music: true,
     sounds: true,
+    volume: 0.7,
 }
 
 // private windows can block localStorage, the game still works without it

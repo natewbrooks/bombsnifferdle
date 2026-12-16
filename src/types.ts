@@ -50,6 +50,7 @@ export interface Settings {
     custom: Dimensions;
     music: boolean;
     sounds: boolean;
+    volume: number; // 0 to 1
 }
 
 export interface DailyResult {
