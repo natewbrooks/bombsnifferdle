@@ -165,8 +165,15 @@ export const isSolvable = (board: BoardState, start: TileState) => {
     return revealed.size === safeCount;
 }
 
+/** Every day has its own number of bombs, from 18 to 32. Days before 2026-12-17 keep 24, so saved boards still match. */
+export const getDailyDimensions = (date: string): Dimensions => {
+    if (date < '2026-12-17') return DAILY_DIMENSIONS;
+    return {...DAILY_DIMENSIONS, bombs: 18 + Math.floor(seededRandom(getDayNumber(date) * 104729)() * 15)};
+}
+
 /** The same board for everyone on a date, with the tile it opens from. It never needs a guess. */
 export const createDailyBoard = (date: string) => {
+    const { bombs } = getDailyDimensions(date);
     const random = seededRandom(getDayNumber(date) * 7919);
     while (true) {
         const board = createBoard(DAILY_DIMENSIONS);
@@ -174,7 +181,7 @@ export const createDailyBoard = (date: string) => {
             x: 2 + Math.floor(random() * (DAILY_DIMENSIONS.x - 2)),
             y: 2 + Math.floor(random() * (DAILY_DIMENSIONS.y - 2)),
         };
-        plantBombs(board, DAILY_DIMENSIONS.bombs, start, random);
+        plantBombs(board, bombs, start, random);
         const tile = board[`${start.x},${start.y}`];
         if (isSolvable(board, tile)) return {board, start: tile};
     }

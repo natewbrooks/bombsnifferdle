@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, createBoard, createDailyBoard, DAILY_DIMENSIONS, FIRST_DAY, getCountdown, getDayNumber, getNeighbors, getOpened, getRank, getScore, getShareText, getStreak, isSolvable, plantBombs } from '../src/game.ts'
+import { addDays, createBoard, createDailyBoard, DAILY_DIMENSIONS, FIRST_DAY, getCountdown, getDailyDimensions, getDayNumber, getNeighbors, getOpened, getRank, getScore, getShareText, getStreak, isSolvable, plantBombs } from '../src/game.ts'
 import type { DailyResult } from '../src/types.ts'
 
 const layout = (date: string) => Object.values(createDailyBoard(date).board).map((tile) => tile.isBomb ? '*' : tile.threat.level).join('')
@@ -14,12 +14,21 @@ test('a day always gets the same board and different days differ', () => {
 
 test('two years of daily boards have the right bombs and numbers', () => {
     for (let day = 0; day < 730; day++) {
-        const { board, start } = createDailyBoard(addDays(FIRST_DAY, day))
+        const date = addDays(FIRST_DAY, day)
+        const { board, start } = createDailyBoard(date)
         const tiles = Object.values(board)
-        assert.equal(tiles.filter((tile) => tile.isBomb).length, DAILY_DIMENSIONS.bombs)
+        assert.equal(tiles.filter((tile) => tile.isBomb).length, getDailyDimensions(date).bombs)
         assert.ok(getOpened(board, start).length >= 9)
         tiles.forEach((tile) => assert.equal(tile.threat.level, getNeighbors(board, tile.pos).filter((n) => n.isBomb).length))
     }
+})
+
+test('the number of bombs changes by day, but not on days already played', () => {
+    const counts = Array.from({length: 365}, (_, day) => getDailyDimensions(addDays('2026-12-17', day)).bombs)
+    assert.equal(Math.min(...counts), 18)
+    assert.equal(Math.max(...counts), 32)
+    assert.equal(new Set(counts).size, 15)
+    assert.equal(getDailyDimensions('2026-12-16').bombs, 24)
 })
 
 test('a board that needs a guess is not solvable', () => {
