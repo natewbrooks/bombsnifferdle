@@ -13,7 +13,6 @@ export function BombombBackground({ bombomb }: { bombomb: string }) {
     <div className="bombomb-bg">
       {Array.from({ length: LANES }).flatMap((_, lane) =>
         Array.from({ length: BOMBS_PER_LANE }).map((__, i) => {
-          const total = LANES * BOMBS_PER_LANE;
           const key = lane * BOMBS_PER_LANE + i;
 
           return (

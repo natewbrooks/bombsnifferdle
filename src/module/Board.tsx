@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { TileState, type Dimensions, type GameState, type Position } from "../types";
+import { useCallback, useEffect, useRef, useState } from "react"
+import { TileState, type Dimensions } from "../types";
 import Tile from "../components/Tile";
 import { useGameState } from "../context/GameStateContext";
 
 export default function Board() {
     const { gameState, setGameState } = useGameState();
-    const [dimensions, setDimensions] = useState<Dimensions>({x: 8, y: 8});
-    const [numBombs, setNumBombs] = useState<number>(20); 
+    const [dimensions] = useState<Dimensions>({x: 8, y: 8});
+    const [numBombs] = useState<number>(20); 
     const [activeBoardState, setActiveBoardState] = useState<Record<string, TileState>>({})
     const [flagsUsed, setFlagsUsed] = useState<number>(0);
     const [tilesRevealed, setTilesRevealed] = useState<number>(0);
@@ -14,6 +14,7 @@ export default function Board() {
     const cloneBoard = (board: Record<string, TileState>) => structuredClone(board);
     const initBoardStateRef = useRef<Record<string, TileState>>({});
     const bombPositionsRef = useRef<string[]>([]);
+    const firstRevealRef = useRef(true); // the first reveal on a new board is never a bomb
     const activeBoardStateRef = useRef<Record<string, TileState>>({});
     
     useEffect(() => {
@@ -26,7 +27,6 @@ export default function Board() {
         const total = (dimensions.x * dimensions.y);
         const tiles: Record<string, TileState> = {};
         const bombs: string[] = []; // list of bomb coords
-        let planted = 0;
 
         for (let i = 0; i < total; i++) {
             const x = (i % dimensions.x) +1; // 1 index
@@ -35,30 +35,16 @@ export default function Board() {
 
             const tile = new TileState();
             tile.pos = {x, y};
-            tile.isBomb = (Math.random() > 0.9) && planted < numBombs;
-            if (tile.isBomb) {
-                planted++;
-                bombs.push(coords)
-            }
-
             tiles[coords] = tile;
         }
 
-        // ensure all bombs are planted
-        let i = 0;
-        while(planted < numBombs) {
-            const targetTile = Object.values(tiles)[i % total];
-            if (targetTile.isBomb) {
-                i++;
-                continue;
-            }; 
-            targetTile.isBomb = (Math.random() > 0.9);
-            if (targetTile.isBomb) {
-                const coords = String(targetTile.pos.x+","+targetTile.pos.y)
-                bombs.push(coords);
-                planted++;
-            }
-            i++;
+        // plant bombs on random tiles, every tile is equally likely
+        const coordsList = Object.keys(tiles);
+        while (bombs.length < numBombs) {
+            const coords = coordsList[Math.floor(Math.random() * total)];
+            if (tiles[coords].isBomb) continue;
+            tiles[coords].isBomb = true;
+            bombs.push(coords);
         }
 
         initBoardStateRef.current = tiles;
@@ -114,6 +100,7 @@ export default function Board() {
         setActiveBoardState(cloneBoard(initBoardStateRef.current));
         setFlagsUsed(0);
         setTilesRevealed(0);
+        firstRevealRef.current = true;
         setGameState('in_game')
     }
 
@@ -122,43 +109,56 @@ export default function Board() {
     }, [])
 
     // update active board state to reflect new tile
-    const updateTile = (tile: TileState) => {
+    const updateTile = useCallback((tile: TileState) => {
         const coords = `${tile.pos.x},${tile.pos.y}`;
         setActiveBoardState(prev => ({
             ...prev,
             [coords]: tile
         }))
-    }
+    }, [])
 
     /**
-     * For each tile with 0 threat level, reveal it and its 0 threat neighbors
+     * Reveal everything around a 0 threat tile, and keep going from any other 0 threat tile
      */
     const boomExplode = (board: Record<string, TileState>, tile: TileState) => {
         checkNeighbors(board, tile, (neighbor) => {
-            if (!neighbor.isRevealed && neighbor.threat.level == 0) {
-                neighbor.isRevealed = true;
-                updateTile(neighbor);
-                bumpRevealed();
-                boomExplode(board, neighbor);
-            }
+            if (neighbor.isRevealed || neighbor.isFlagged) return;
+            neighbor.isRevealed = true;
+            updateTile(neighbor);
+            bumpRevealed();
+            if (neighbor.threat.level == 0) boomExplode(board, neighbor);
         })
     }
 
-    const bumpRevealed = () => {
-        setTilesRevealed(prev => {
-            const next = prev + 1;
-            if (next === (dimensions.x * dimensions.y) - numBombs) {
-            setGameState("won");
-            }
-            return next;
-        });
-    };
+    const bumpRevealed = () => setTilesRevealed(prev => prev + 1);
+
+    // win once every tile without a bomb is revealed
+    useEffect(() => {
+        if (gameState === 'in_game' && tilesRevealed === (dimensions.x * dimensions.y) - numBombs) {
+            setGameState('won');
+        }
+    }, [gameState, tilesRevealed, dimensions.x, dimensions.y, numBombs, setGameState])
 
     // reveal
     const handleReveal = (e: any, tile: TileState) => {
         e.preventDefault();
+        if (gameState !== 'in_game') return;
         if (tile.isRevealed) return;
         if (tile.isFlagged) return; // no accidentally reevaling flagged tiles
+
+        // make new boards until this tile is safe, keeping any flags
+        let board = activeBoardStateRef.current;
+        if (firstRevealRef.current && tile.isBomb) {
+            const coords = `${tile.pos.x},${tile.pos.y}`;
+            while (initBoardStateRef.current[coords].isBomb) initBoard();
+            detectThreatLevels();
+            const flagged = Object.keys(board).filter((key) => board[key].isFlagged);
+            board = cloneBoard(initBoardStateRef.current);
+            flagged.forEach((key) => { board[key].isFlagged = true });
+            setActiveBoardState(board);
+            tile = board[coords];
+        }
+        firstRevealRef.current = false;
         
         // game over
         if (tile.isBomb) {
@@ -173,12 +173,13 @@ export default function Board() {
         updateTile(tile);
         bumpRevealed();
         
-        if (tile.threat.level == 0) boomExplode(activeBoardStateRef.current, tile);
+        if (tile.threat.level == 0) boomExplode(board, tile);
     }
     
     // flag
     const handleFlag = (e: any, tile: TileState) => {
         e.preventDefault();
+        if (gameState !== 'in_game') return;
         if (tile.isRevealed) return;
         // if tile isnt already flagged, ensure it dont exceed bomb count
         if (!tile.isFlagged) {
