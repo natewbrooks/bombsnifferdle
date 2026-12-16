@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import Board from './module/Board'
 import bombomb from '../public/images/bobomb-color.gif'
 import { BombombBackground } from './components/BobombBackground'
