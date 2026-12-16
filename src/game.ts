@@ -31,6 +31,13 @@ export const getToday = (now = new Date()) =>
 export const addDays = (date: string, days: number) =>
     new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 
+/** Time left until the next board, like 08:05:09 */
+export const getCountdown = (now: Date) => {
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const seconds = Math.ceil((midnight.getTime() - now.getTime()) / 1000);
+    return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${formatTime(seconds % 3600)}`;
+}
+
 export const getDayNumber = (date: string) => (Date.parse(date) - Date.parse(FIRST_DAY)) / DAY_MS + 1;
 
 /** Days in a row with a win, up to today or yesterday if today isn't finished */

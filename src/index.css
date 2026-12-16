@@ -5,6 +5,10 @@
   --font-sans: "DynaPuff", sans; 
 }
 
+html {
+  background: #fff;
+}
+
 .bombomb-bg {
   position: absolute;
   inset: 0;
@@ -60,11 +64,17 @@
   height: var(--tile);
   font-size: calc(var(--tile) * 0.55);
   line-height: 1;
+  box-shadow: 0 0 0 1px #000; /* grid lines, open tiles are see-through so the bombs walk behind them */
+}
+
+.tile:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: -3px;
 }
 
 .tile-hidden {
   background: #b5b5b5;
-  box-shadow: inset 2px 2px 0 #dcdcdc, inset -2px -2px 0 #8a8a8a;
+  box-shadow: 0 0 0 1px #000, inset 2px 2px 0 #dcdcdc, inset -2px -2px 0 #8a8a8a;
 }
 
 /* a starburst, then the smoke cloud from the original Bombsniffer */

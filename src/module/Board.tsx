@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { DIFFICULTIES, type BoardState, type DailyResult, type GameState, type Settings, type TileState } from "../types";
-import { createBoard, createDailyBoard, DAILY_DIMENSIONS, formatTime, getCleared, getOpened, getScore, getStreak, getToday, plantBombs } from "../game";
+import { createBoard, createDailyBoard, DAILY_DIMENSIONS, formatTime, getCleared, getCountdown, getOpened, getScore, getStreak, getToday, plantBombs } from "../game";
 import { loadResults, loadSettings, saveResults, saveSettings } from "../storage";
 import { playBoom, playFlag, playReveal, playWin, setAudio, startAudio } from "../sound";
 import Tile from "../components/Tile";
 import Results from "../components/Results";
 import BoardOptions from "../components/BoardOptions";
+import AudioControls from "../components/AudioControls";
 import flag from "../../public/images/flag.webp"
 import hourglass from "../../public/images/hourglass.webp"
 
@@ -20,7 +21,9 @@ const shakeScreen = () => {
 export default function Board() {
     const [settings, setSettings] = useState(loadSettings);
     const [results, setResults] = useState(loadResults);
-    const [today, setToday] = useState(getToday);
+    const [now, setNow] = useState(() => new Date());
+    const today = getToday(now);
+    const [lastToday, setLastToday] = useState(today);
     const [date, setDate] = useState(today);
     const { mode, difficulty, custom } = settings;
     const isDaily = mode === 'daily';
@@ -63,6 +66,12 @@ export default function Board() {
         setShowResults(!!done);
     }
 
+    // move on to the new board at midnight, unless a game is still going
+    if (today !== lastToday) {
+        setLastToday(today);
+        if (date === lastToday && gameState !== 'in_game') setDate(today);
+    }
+
     // a new board whenever the mode, day or size changes
     const boardName = isDaily ? date : `${dimensions.x},${dimensions.y},${dimensions.bombs}`;
     if (boardName !== lastBoard) {
@@ -76,26 +85,22 @@ export default function Board() {
 
     useEffect(() => {
         saveSettings(settings);
-        setAudio(settings.music, settings.sounds);
+        setAudio(settings.music, settings.sounds, settings.volume);
     }, [settings]);
 
     useEffect(() => saveResults(results), [results]);
 
     useEffect(() => {
-        window.addEventListener('pointerdown', startAudio);
-        return () => window.removeEventListener('pointerdown', startAudio);
+        startAudio();
+        const events = ['pointerdown', 'pointerup', 'keydown'];
+        events.forEach((event) => window.addEventListener(event, startAudio));
+        return () => events.forEach((event) => window.removeEventListener(event, startAudio));
     }, []);
 
-    // move on to the new board when the page is opened again the next day
     useEffect(() => {
-        const checkDay = () => {
-            if (document.hidden || getToday() === today) return;
-            setToday(getToday());
-            if (date === today && gameState !== 'in_game') setDate(getToday());
-        }
-        document.addEventListener('visibilitychange', checkDay);
-        return () => document.removeEventListener('visibilitychange', checkDay);
-    }, [today, date, gameState]);
+        const interval = setInterval(() => setNow(new Date()), 1000);
+        return () => clearInterval(interval);
+    }, []);
 
     useEffect(() => {
         if (gameState !== 'in_game' || !startedAt) return;
@@ -247,6 +252,7 @@ export default function Board() {
 
     return (
         <div className="text-2xl flex w-full flex-col items-center gap-4">
+            <AudioControls settings={settings} onChange={changeSettings} />
             <BoardOptions settings={settings} onChange={changeSettings} date={date} today={today} onDate={setDate} streak={streak} />
             <div className="board-area" style={{'--columns': dimensions.x, '--rows': dimensions.y} as CSSProperties}>
                 <div className="flex items-center justify-between gap-4 pb-2 text-3xl tabular-nums">
@@ -260,7 +266,7 @@ export default function Board() {
                     </button>
                 </div>
                 <div className="board-scroll">
-                    <div className={`board ${isWide ? 'is-wide' : ''} relative grid w-fit gap-px rounded-lg border-4 border-black bg-black`}>
+                    <div className={`board ${isWide ? 'is-wide' : ''} relative grid w-fit gap-px rounded-lg border-4 border-black`}>
                         {Object.values(board).map((tile) => (
                             <Tile key={tile.toString()} tile={tile} isGameOver={gameState === 'game_over'} onReveal={onReveal} onFlag={onFlag} />
                         ))}
@@ -275,7 +281,7 @@ export default function Board() {
                 </div>
                 <div className="flex justify-between gap-4 pt-2">
                     {isDaily ? (
-                        <span className="text-lg">New board every day at midnight</span>
+                        <span className="text-lg tabular-nums">Next board in {getCountdown(now)}</span>
                     ) : (
                         <>
                             <button onClick={restartGame} disabled={!startedAt} className={linkClass}>Restart game</button>

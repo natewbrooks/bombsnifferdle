@@ -1,22 +1,26 @@
 // every sound is made here with Web Audio, so there are no files to load
 
 let context: AudioContext | null = null;
+let mainVolume: GainNode;
 let musicVolume: GainNode;
 let soundVolume: GainNode;
 let noise: AudioBuffer;
 let musicOn = true;
 let soundsOn = true;
+let volume = 1;
 
-/** Browsers only allow sound after a click, so call this from one */
+/** Plays right away where the browser allows it. Most wait for a click or key, so call this again from those. */
 export const startAudio = () => {
     if (context) {
-        if (context.state === 'suspended') context.resume();
+        if (context.state === 'suspended' && !document.hidden) context.resume();
         return;
     }
     context = new AudioContext();
 
     const limiter = context.createDynamicsCompressor();
-    limiter.connect(context.destination);
+    mainVolume = context.createGain();
+    mainVolume.gain.value = volume;
+    limiter.connect(mainVolume).connect(context.destination);
     musicVolume = context.createGain();
     musicVolume.gain.value = musicOn ? 1 : 0;
     musicVolume.connect(limiter);
@@ -37,16 +41,20 @@ export const startAudio = () => {
 
     nextStepAt = context.currentTime + 0.1;
     setInterval(scheduleMusic, 100);
-    document.addEventListener('visibilitychange', () => {
+    const followPage = () => {
         if (document.hidden) context?.suspend();
         else context?.resume();
-    });
+    };
+    followPage();
+    document.addEventListener('visibilitychange', followPage);
 }
 
-export const setAudio = (music: boolean, sounds: boolean) => {
+export const setAudio = (music: boolean, sounds: boolean, newVolume: number) => {
+    volume = newVolume;
     musicOn = music;
     soundsOn = sounds;
     if (!context) return;
+    mainVolume.gain.setTargetAtTime(volume, context.currentTime, 0.02);
     musicVolume.gain.setTargetAtTime(music ? 1 : 0, context.currentTime, 0.05);
     soundVolume.gain.setTargetAtTime(sounds ? 1 : 0, context.currentTime, 0.01);
 }
@@ -91,7 +99,7 @@ const playNoise = (type: BiquadFilterType, from: number, to: number, length: num
 
 /** A soft pop, higher for tiles that touch more bombs. Opening an area adds a little run of notes. */
 export const playReveal = (level: number, opened: number) => {
-    if (!context) return;
+    if (!context || document.hidden) return;
     playNoise('bandpass', 2500, 1200, 0.03, 0.25);
     playNote({from: 440 * 2 ** (level / 6), to: 330 * 2 ** (level / 6), length: 0.12, volume: 0.3});
     for (let i = 1; i <= Math.min(5, Math.floor(opened / 4)); i++) {
@@ -100,20 +108,20 @@ export const playReveal = (level: number, opened: number) => {
 }
 
 export const playFlag = (placed: boolean) => {
-    if (!context) return;
+    if (!context || document.hidden) return;
     playNote({from: placed ? 500 : 750, to: placed ? 750 : 500, length: 0.09, volume: 0.2, type: 'triangle'});
 }
 
 /** A low thump under a burst of noise, a little different each time */
 export const playBoom = () => {
-    if (!context) return;
+    if (!context || document.hidden) return;
     const pitch = 0.8 + Math.random() * 0.5;
     playNote({from: 150 * pitch, to: 35, length: 0.45, volume: 0.6});
     playNoise('lowpass', 2400 * pitch, 90, 0.5, 0.55);
 }
 
 export const playWin = () => {
-    if (!context) return;
+    if (!context || document.hidden) return;
     [0, 4, 7, 12, 16].forEach((note, i) => {
         playNote({from: 523 * 2 ** (note / 12), at: context!.currentTime + i * 0.09, length: 0.5, volume: 0.22, type: 'triangle'});
     });
