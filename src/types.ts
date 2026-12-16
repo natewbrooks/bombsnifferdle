@@ -15,6 +15,15 @@ export interface Dimensions {
     y: number;
 } 
 
+// rows, columns and bombs from the original Bombsniffer
+export const DIFFICULTIES = {
+    easy: {x: 10, y: 10, bombs: 10},
+    medium: {x: 16, y: 16, bombs: 40},
+    hard: {x: 30, y: 16, bombs: 99},
+}
+
+export type Difficulty = keyof typeof DIFFICULTIES;
+
 export type GameState = 'idle' | 'init' | 'in_game' | 'won' | 'game_over'
 
 export class TileState {
