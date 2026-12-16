@@ -77,6 +77,16 @@ html {
   box-shadow: 0 0 0 1px #000, inset 2px 2px 0 #dcdcdc, inset -2px -2px 0 #8a8a8a;
 }
 
+/* the safe tile a daily opens from */
+.tile-start {
+  background: #558062;
+  animation: start-glow 1s ease-in-out infinite alternate;
+}
+
+@keyframes start-glow {
+  to { background: #8fd3a3; }
+}
+
 /* a starburst, then the smoke cloud from the original Bombsniffer */
 .explosion,
 .explosion::before,
@@ -160,7 +170,8 @@ html {
   .explosion {
     display: none;
   }
-  .bomb-pop {
+  .bomb-pop,
+  .tile-start {
     animation: none;
   }
 }

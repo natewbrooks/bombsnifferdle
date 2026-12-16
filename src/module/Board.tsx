@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { DIFFICULTIES, type BoardState, type DailyResult, type GameState, type Settings, type TileState } from "../types";
-import { createBoard, createDailyBoard, DAILY_DIMENSIONS, formatTime, getCleared, getCountdown, getOpened, getScore, getStreak, getToday, plantBombs } from "../game";
+import { createBoard, createDailyBoard, formatTime, getCleared, getCountdown, getDailyDimensions, getOpened, getScore, getStreak, getToday, plantBombs } from "../game";
 import { loadResults, loadSettings, saveResults, saveSettings } from "../storage";
 import { playBoom, playFlag, playReveal, playWin, setAudio, startAudio } from "../sound";
 import Tile from "../components/Tile";
@@ -27,10 +27,11 @@ export default function Board() {
     const [date, setDate] = useState(today);
     const { mode, difficulty, custom } = settings;
     const isDaily = mode === 'daily';
-    const dimensions = isDaily ? DAILY_DIMENSIONS : difficulty === 'custom' ? custom : DIFFICULTIES[difficulty];
+    const dimensions = isDaily ? getDailyDimensions(date) : difficulty === 'custom' ? custom : DIFFICULTIES[difficulty];
 
     const [gameState, setGameState] = useState<GameState>('idle');
     const [board, setBoard] = useState<BoardState>({});
+    const [start, setStart] = useState(''); // the marked tile a daily opens from
     const [startedAt, setStartedAt] = useState(0);
     const [seconds, setSeconds] = useState(0);
     const [flagMode, setFlagMode] = useState(false); // taps place flags, for phones
@@ -43,6 +44,7 @@ export default function Board() {
     const hasBombs = Object.values(board).some((tile) => tile.isBomb);
     const saved = isDaily && !isReplay ? results[date] : undefined;
     const done = saved?.done;
+    const isUnopened = isDaily && !startedAt;
     const streak = getStreak(results, today);
 
     const setupNewGame = () => {
@@ -127,21 +129,17 @@ export default function Board() {
         return next;
     }
 
-    // everyone starts a daily from the same open area
+    // everyone opens a daily from the same tile, so it never needs a guess
     const startDaily = () => {
         const { board, start } = createDailyBoard(date);
-        const opened = getOpened(board, start);
-        const next = changeTiles(board, opened, {isRevealed: true});
-        const now = Date.now();
-        setBoard(next);
-        setStartedAt(now);
+        setBoard(board);
+        setStart(start.toString());
         setGameState('in_game');
-        saveDaily(next, {onTime: date === getToday(), startedAt: now});
-        playReveal(0, opened.length);
     }
 
     const handleReveal = (coords: string) => {
-        if (flagMode && !board[coords].isRevealed) return handleFlag(coords);
+        if (isUnopened && coords !== start) return;
+        if (flagMode && !isUnopened && !board[coords].isRevealed) return handleFlag(coords);
         if (gameState !== 'in_game') return;
         if (board[coords].isRevealed || board[coords].isFlagged) return; // no accidentally revealing flagged tiles
 
@@ -153,6 +151,7 @@ export default function Board() {
         }
         const started = startedAt || Date.now();
         setStartedAt(started);
+        const firstSave = startedAt ? {} : {onTime: date === getToday(), startedAt: started};
 
         const tile = current[coords];
         const opened = getOpened(current, tile);
@@ -162,7 +161,7 @@ export default function Board() {
 
         if (!tile.isBomb && cleared < 1) {
             playReveal(tile.threat.level, opened.length);
-            saveDaily(next);
+            saveDaily(next, firstSave);
             return;
         }
 
@@ -170,7 +169,7 @@ export default function Board() {
         const time = Math.floor((Date.now() - started) / 1000);
         setSeconds(time);
         setGameState(won ? 'won' : 'game_over');
-        saveDaily(next, {done: {won, seconds: time, score: getScore(won, time, cleared)}});
+        saveDaily(next, {...firstSave, done: {won, seconds: time, score: getScore(won, time, cleared)}});
         finishGame(next, tile, won);
     }
 
@@ -204,7 +203,7 @@ export default function Board() {
 
     const handleFlag = (coords: string) => {
         const tile = board[coords];
-        if (gameState !== 'in_game' || tile.isRevealed) return;
+        if (gameState !== 'in_game' || isUnopened || tile.isRevealed) return;
         // never more flags than bombs
         if (!tile.isFlagged && flagsUsed >= dimensions.bombs) return;
 
@@ -268,12 +267,12 @@ export default function Board() {
                 <div className="board-scroll">
                     <div className={`board ${isWide ? 'is-wide' : ''} relative grid w-fit gap-px rounded-lg border-4 border-black`}>
                         {Object.values(board).map((tile) => (
-                            <Tile key={tile.toString()} tile={tile} isGameOver={gameState === 'game_over'} onReveal={onReveal} onFlag={onFlag} />
+                            <Tile key={tile.toString()} tile={tile} isStart={isUnopened && gameState === 'in_game' && tile.toString() === start} isGameOver={gameState === 'game_over'} onReveal={onReveal} onFlag={onFlag} />
                         ))}
                         {gameState === 'idle' && (
                             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white/85 p-4 text-center">
                                 <div className="text-3xl font-bold">{isToday ? "Today's board" : `Board from ${date}`}</div>
-                                <div className="text-lg">{isToday ? 'Same board for everyone. One try. Clear it fast without a single guess.' : 'Old boards do not count for your streak.'}</div>
+                                <div className="text-lg">{isToday ? 'Same board for everyone. One try. Open the green tile to start the clock, no guessing needed.' : 'Old boards do not count for your streak.'}</div>
                                 <button onClick={startDaily} className="cursor-pointer rounded-sm bg-[#558062] px-8 py-3 text-3xl font-bold text-white hover:opacity-90 active:scale-95">Start</button>
                             </div>
                         )}
