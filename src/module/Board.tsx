@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { TileState, type Dimensions } from "../types";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
+import { DIFFICULTIES, TileState, type Difficulty } from "../types";
 import Tile from "../components/Tile";
 import { useGameState } from "../context/GameStateContext";
+import flag from "../../public/images/flag.webp"
+import hourglass from "../../public/images/hourglass.webp"
+import smile from "../../public/images/smile.webp"
+import cloud from "../../public/images/cloud.webp"
 
 export default function Board() {
     const { gameState, setGameState } = useGameState();
-    const [dimensions] = useState<Dimensions>({x: 8, y: 8});
-    const [numBombs] = useState<number>(20); 
+    const [difficulty, setDifficulty] = useState<Difficulty>('easy');
+    const dimensions = DIFFICULTIES[difficulty];
+    const numBombs = dimensions.bombs;
+    const [seconds, setSeconds] = useState<number>(0);
+    const [showResults, setShowResults] = useState(false);
     const [activeBoardState, setActiveBoardState] = useState<Record<string, TileState>>({})
     const [flagsUsed, setFlagsUsed] = useState<number>(0);
     const [tilesRevealed, setTilesRevealed] = useState<number>(0);
@@ -14,7 +21,8 @@ export default function Board() {
     const cloneBoard = (board: Record<string, TileState>) => structuredClone(board);
     const initBoardStateRef = useRef<Record<string, TileState>>({});
     const bombPositionsRef = useRef<string[]>([]);
-    const firstRevealRef = useRef(true); // the first reveal on a new board is never a bomb
+    const firstRevealRef = useRef(true); // the first reveal on a new board always opens an area
+    const lastRevealRef = useRef<TileState | null>(null); // where the chain of explosions starts
     const activeBoardStateRef = useRef<Record<string, TileState>>({});
     
     useEffect(() => {
@@ -100,13 +108,23 @@ export default function Board() {
         setActiveBoardState(cloneBoard(initBoardStateRef.current));
         setFlagsUsed(0);
         setTilesRevealed(0);
+        setSeconds(0);
+        setShowResults(false);
         firstRevealRef.current = true;
         setGameState('in_game')
     }
 
     useEffect(() => {
         setupNewGame();
-    }, [])
+    }, [difficulty])
+
+    // the clock starts on the first reveal
+    const isTiming = gameState === 'in_game' && tilesRevealed > 0;
+    useEffect(() => {
+        if (!isTiming) return;
+        const interval = setInterval(() => setSeconds(prev => prev + 1), 1000);
+        return () => clearInterval(interval);
+    }, [isTiming])
 
     // update active board state to reflect new tile
     const updateTile = useCallback((tile: TileState) => {
@@ -146,12 +164,14 @@ export default function Board() {
         if (tile.isRevealed) return;
         if (tile.isFlagged) return; // no accidentally reevaling flagged tiles
 
-        // make new boards until this tile is safe, keeping any flags
+        // make new boards until this tile touches no bombs, keeping any flags
         let board = activeBoardStateRef.current;
-        if (firstRevealRef.current && tile.isBomb) {
+        if (firstRevealRef.current && (tile.isBomb || tile.threat.level > 0)) {
             const coords = `${tile.pos.x},${tile.pos.y}`;
-            while (initBoardStateRef.current[coords].isBomb) initBoard();
-            detectThreatLevels();
+            while (initBoardStateRef.current[coords].isBomb || initBoardStateRef.current[coords].threat.level > 0) {
+                initBoard();
+                detectThreatLevels();
+            }
             const flagged = Object.keys(board).filter((key) => board[key].isFlagged);
             board = cloneBoard(initBoardStateRef.current);
             flagged.forEach((key) => { board[key].isFlagged = true });
@@ -159,6 +179,7 @@ export default function Board() {
             tile = board[coords];
         }
         firstRevealRef.current = false;
+        lastRevealRef.current = tile;
         
         // game over
         if (tile.isBomb) {
@@ -200,6 +221,8 @@ export default function Board() {
         setActiveBoardState(cloneBoard(initBoardStateRef.current));
         setFlagsUsed(0);
         setTilesRevealed(0);
+        setSeconds(0);
+        setShowResults(false);
         setGameState("in_game");
     }
 
@@ -207,22 +230,28 @@ export default function Board() {
 
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+    /**
+     * Reveal the bombs one at a time, spreading out from the last revealed tile. Flagged bombs stay flagged.
+     */
     const finishGame = useCallback(async () => {
-    const runId = ++revealRunIdRef.current;
-    const bombs = bombPositionsRef.current;
+        const runId = ++revealRunIdRef.current;
+        const board = activeBoardStateRef.current;
+        const start = lastRevealRef.current?.pos ?? {x: 0, y: 0};
+        const distance = (tile: TileState) => Math.hypot(tile.pos.x - start.x, tile.pos.y - start.y);
+        const bombs = bombPositionsRef.current
+            .map((pos) => board[pos])
+            .filter((tile) => !tile.isRevealed && !tile.isFlagged)
+            .sort((a, b) => distance(a) - distance(b));
 
-    for (const pos of bombs) {
-        if (runId !== revealRunIdRef.current) return;
+        for (const bomb of bombs) {
+            await sleep(Math.min(180, 3000 / bombs.length));
+            if (runId !== revealRunIdRef.current) return;
+            bomb.isRevealed = true;
+            updateTile(bomb);
+        }
 
-        const t = activeBoardStateRef.current[pos];
-        if (!t) continue;
-        if (t.isRevealed) continue;
-
-        t.isRevealed = true;
-        updateTile(t);
-
-        await sleep(60);
-    }
+        await sleep(900);
+        if (runId === revealRunIdRef.current) setShowResults(true);
     }, [updateTile]);
 
     useEffect(() => {
@@ -232,24 +261,41 @@ export default function Board() {
     }, [gameState, finishGame]);
 
     return (
-        <div className="text-2xl">
-            <div>state: {gameState}</div>
-            <div className="flex justify-between">
-                <button onClick={restartGame} className="cursor-pointer">Restart game</button>
-                <button onClick={setupNewGame} className="cursor-pointer">New game</button>
-            </div>
-            <div 
-            style={{grid: "grid-template", gridTemplateColumns: `repeat(${dimensions.x}, minmax(0, 1fr))`}}
-            className={`relative grid w-fit gap-0.5 place-items-center justify-items-center`}>
-                {Object.values(activeBoardState).map((tile) => (
-                    <Tile key={tile.pos.x+","+tile.pos.y} tile={tile} onFlag={handleFlag} onReveal={handleReveal}/>
+        <div className="text-2xl flex flex-col items-center gap-4">
+            <div className="flex flex-wrap justify-center gap-2 text-xl">
+                {(Object.keys(DIFFICULTIES) as Difficulty[]).map((name) => (
+                    <button key={name} onClick={() => setDifficulty(name)} aria-pressed={name === difficulty} className={`cursor-pointer rounded-sm px-4 py-1 capitalize text-white hover:opacity-90 active:scale-95 ${name === difficulty ? 'bg-black' : 'bg-neutral-500'}`}>{name}</button>
                 ))}
-                {(gameState === 'won' || gameState === 'game_over') && (
-                    <div role="status" className="end-overlay absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 rounded-sm bg-white/80">
-                        <div className="text-6xl font-bold">{gameState === 'won' ? 'You win!' : 'Boom! You lose'}</div>
-                        <button onClick={setupNewGame} className="cursor-pointer rounded-sm bg-blue-400 px-8 py-4 text-3xl font-bold hover:opacity-90 active:scale-95">New game</button>
+            </div>
+            <div className="w-fit">
+                <div className="flex items-center justify-between gap-4 pb-2">
+                    <div className="flex items-center gap-2 text-3xl tabular-nums">
+                        <img src={hourglass} alt="time" className="h-8" />
+                        {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}
                     </div>
-                )}
+                    <div className="flex items-center gap-2 text-3xl tabular-nums">
+                        <img src={flag} alt="flags left" className="h-8" />
+                        {numBombs - flagsUsed}
+                    </div>
+                </div>
+                <div 
+                style={{'--columns': dimensions.x, '--rows': dimensions.y, gridTemplateColumns: `repeat(${dimensions.x}, var(--tile))`} as CSSProperties}
+                className={`board relative grid w-fit gap-px rounded-lg border-4 border-black bg-black ${gameState === 'game_over' ? 'board-shake' : ''}`}>
+                    {Object.values(activeBoardState).map((tile) => (
+                        <Tile key={tile.pos.x+","+tile.pos.y} tile={tile} onFlag={handleFlag} onReveal={handleReveal}/>
+                    ))}
+                    {showResults && (
+                        <div role="status" className="end-overlay absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-white/85 text-center">
+                            <img src={gameState === 'won' ? smile : cloud} alt="" className="h-1/4" />
+                            <div className="text-4xl sm:text-5xl font-bold">{gameState === 'won' ? 'You win!' : 'Boom! You lose'}</div>
+                            <button onClick={setupNewGame} className="cursor-pointer rounded-sm bg-[#558062] px-8 py-3 text-3xl font-bold text-white hover:opacity-90 active:scale-95">New game</button>
+                        </div>
+                    )}
+                </div>
+                <div className="flex justify-between pt-2">
+                    <button onClick={restartGame} className="cursor-pointer">Restart game</button>
+                    <button onClick={setupNewGame} className="cursor-pointer">New game</button>
+                </div>
             </div>
         </div>
     )
