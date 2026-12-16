@@ -1,302 +1,304 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { DIFFICULTIES, TileState, type Difficulty } from "../types";
+import { DIFFICULTIES, type BoardState, type DailyResult, type GameState, type Settings, type TileState } from "../types";
+import { createBoard, createDailyBoard, DAILY_DIMENSIONS, formatTime, getCleared, getOpened, getScore, getStreak, getToday, plantBombs } from "../game";
+import { loadResults, loadSettings, saveResults, saveSettings } from "../storage";
+import { playBoom, playFlag, playReveal, playWin, setAudio, startAudio } from "../sound";
 import Tile from "../components/Tile";
-import { useGameState } from "../context/GameStateContext";
+import Results from "../components/Results";
+import BoardOptions from "../components/BoardOptions";
 import flag from "../../public/images/flag.webp"
 import hourglass from "../../public/images/hourglass.webp"
-import smile from "../../public/images/smile.webp"
-import cloud from "../../public/images/cloud.webp"
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+const shakeScreen = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const shift = () => `translate(${Math.random() * 10 - 5}px, ${Math.random() * 10 - 5}px)`;
+    document.getElementById('game')?.animate({transform: [shift(), shift(), shift(), 'none']}, 220);
+}
 
 export default function Board() {
-    const { gameState, setGameState } = useGameState();
-    const [difficulty, setDifficulty] = useState<Difficulty>('easy');
-    const dimensions = DIFFICULTIES[difficulty];
-    const numBombs = dimensions.bombs;
-    const [seconds, setSeconds] = useState<number>(0);
+    const [settings, setSettings] = useState(loadSettings);
+    const [results, setResults] = useState(loadResults);
+    const [today, setToday] = useState(getToday);
+    const [date, setDate] = useState(today);
+    const { mode, difficulty, custom } = settings;
+    const isDaily = mode === 'daily';
+    const dimensions = isDaily ? DAILY_DIMENSIONS : difficulty === 'custom' ? custom : DIFFICULTIES[difficulty];
+
+    const [gameState, setGameState] = useState<GameState>('idle');
+    const [board, setBoard] = useState<BoardState>({});
+    const [startedAt, setStartedAt] = useState(0);
+    const [seconds, setSeconds] = useState(0);
+    const [flagMode, setFlagMode] = useState(false); // taps place flags, for phones
     const [showResults, setShowResults] = useState(false);
-    const [activeBoardState, setActiveBoardState] = useState<Record<string, TileState>>({})
-    const [flagsUsed, setFlagsUsed] = useState<number>(0);
-    const [tilesRevealed, setTilesRevealed] = useState<number>(0);
+    const [isReplay, setIsReplay] = useState(false); // replays of old dailies aren't saved
+    const [lastBoard, setLastBoard] = useState('');
+    const runIdRef = useRef(0); // stops an old chain of explosions once a new game starts
 
-    const cloneBoard = (board: Record<string, TileState>) => structuredClone(board);
-    const initBoardStateRef = useRef<Record<string, TileState>>({});
-    const bombPositionsRef = useRef<string[]>([]);
-    const firstRevealRef = useRef(true); // the first reveal on a new board always opens an area
-    const lastRevealRef = useRef<TileState | null>(null); // where the chain of explosions starts
-    const activeBoardStateRef = useRef<Record<string, TileState>>({});
-    
-    useEffect(() => {
-        activeBoardStateRef.current = activeBoardState;
-    }, [activeBoardState]);
+    const flagsUsed = Object.values(board).filter((tile) => tile.isFlagged).length;
+    const hasBombs = Object.values(board).some((tile) => tile.isBomb);
+    const saved = isDaily && !isReplay ? results[date] : undefined;
+    const done = saved?.done;
+    const streak = getStreak(results, today);
 
-    // add bombs first O(N)
-    // for each bomb (starting top left and going to closest uncalc'd bomb), add 1 to the count of the tiles around it 
-    const initBoard = useCallback(() => {
-        const total = (dimensions.x * dimensions.y);
-        const tiles: Record<string, TileState> = {};
-        const bombs: string[] = []; // list of bomb coords
-
-        for (let i = 0; i < total; i++) {
-            const x = (i % dimensions.x) +1; // 1 index
-            const y = (Math.floor(i / dimensions.x)) + 1; // 1 index
-            let coords = `${x},${y}`;
-
-            const tile = new TileState();
-            tile.pos = {x, y};
-            tiles[coords] = tile;
-        }
-
-        // plant bombs on random tiles, every tile is equally likely
-        const coordsList = Object.keys(tiles);
-        while (bombs.length < numBombs) {
-            const coords = coordsList[Math.floor(Math.random() * total)];
-            if (tiles[coords].isBomb) continue;
-            tiles[coords].isBomb = true;
-            bombs.push(coords);
-        }
-
-        initBoardStateRef.current = tiles;
-        bombPositionsRef.current = bombs;
-    }, [dimensions.x, dimensions.y, numBombs])
-
-    /**
-     * For each valid neighbor tile provide a callback
-     * @param tile 
-     * @param cb 
-     */
-    const checkNeighbors = (
-        board: Record<string, TileState>,
-        tile: TileState,
-        cb: (tile: TileState) => void
-    ) => {
-        let x = tile.pos.x;
-        let y = tile.pos.y;
-
-        for (let i = -1; i <= 1; i++) {
-            for (let j = -1; j <= 1; j++) {
-                const newX = (x+i);
-                const newY = (y+j);
-                if (newX <= 0 || newX > dimensions.x) continue
-                if (newY <= 0 || newY > dimensions.y) continue
-                if ((x == newX) && (y == newY)) continue;
-
-                const targetCoords = `${newX},${newY}`;
-                const target = board[targetCoords];
-                if (target) {
-                    cb?.(target)
-                }
-            }
-        }
-    }
-
-    const detectThreatLevels = useCallback(() => {
-        const board = initBoardStateRef.current;
-
-        bombPositionsRef.current.forEach(bombPos => {
-            const bomb = board[bombPos]
-            checkNeighbors(board, bomb, (neighbor) => {
-                neighbor.threat.level += 1;
-            })
-        });
-    }, [checkNeighbors])
-    
     const setupNewGame = () => {
-        revealRunIdRef.current++;
-        setGameState('init')
-        initBoard();
-        detectThreatLevels();
-        setActiveBoardState(cloneBoard(initBoardStateRef.current));
-        setFlagsUsed(0);
-        setTilesRevealed(0);
+        setBoard(createBoard(dimensions));
+        setGameState(isDaily ? 'idle' : 'in_game');
+        setStartedAt(0);
         setSeconds(0);
         setShowResults(false);
-        firstRevealRef.current = true;
-        setGameState('in_game')
     }
 
-    useEffect(() => {
-        setupNewGame();
-    }, [difficulty])
+    /** Pick up a daily where it was left, with the clock still running */
+    const openDaily = ({startedAt, revealed, flagged, done}: DailyResult) => {
+        const { board } = createDailyBoard(date);
+        revealed.forEach((coords) => { board[coords].isRevealed = true });
+        flagged.forEach((coords) => { board[coords].isFlagged = true });
+        if (done) Object.values(board).forEach((tile) => { tile.isRevealed ||= tile.isBomb && !tile.isFlagged });
+        setBoard(board);
+        setStartedAt(startedAt);
+        setSeconds(done?.seconds ?? 0); // the clock catches up by itself
+        setGameState(!done ? 'in_game' : done.won ? 'won' : 'game_over');
+        setShowResults(!!done);
+    }
 
-    // the clock starts on the first reveal
-    const isTiming = gameState === 'in_game' && tilesRevealed > 0;
+    // a new board whenever the mode, day or size changes
+    const boardName = isDaily ? date : `${dimensions.x},${dimensions.y},${dimensions.bombs}`;
+    if (boardName !== lastBoard) {
+        setLastBoard(boardName);
+        setIsReplay(false);
+        if (isDaily && results[date]) openDaily(results[date]);
+        else setupNewGame();
+    }
+
+    useEffect(() => { runIdRef.current++ }, [boardName]);
+
     useEffect(() => {
-        if (!isTiming) return;
-        const interval = setInterval(() => setSeconds(prev => prev + 1), 1000);
+        saveSettings(settings);
+        setAudio(settings.music, settings.sounds);
+    }, [settings]);
+
+    useEffect(() => saveResults(results), [results]);
+
+    useEffect(() => {
+        window.addEventListener('pointerdown', startAudio);
+        return () => window.removeEventListener('pointerdown', startAudio);
+    }, []);
+
+    // move on to the new board when the page is opened again the next day
+    useEffect(() => {
+        const checkDay = () => {
+            if (document.hidden || getToday() === today) return;
+            setToday(getToday());
+            if (date === today && gameState !== 'in_game') setDate(getToday());
+        }
+        document.addEventListener('visibilitychange', checkDay);
+        return () => document.removeEventListener('visibilitychange', checkDay);
+    }, [today, date, gameState]);
+
+    useEffect(() => {
+        if (gameState !== 'in_game' || !startedAt) return;
+        const interval = setInterval(() => setSeconds(Math.floor((Date.now() - startedAt) / 1000)), 250);
         return () => clearInterval(interval);
-    }, [isTiming])
+    }, [gameState, startedAt]);
 
-    // update active board state to reflect new tile
-    const updateTile = useCallback((tile: TileState) => {
-        const coords = `${tile.pos.x},${tile.pos.y}`;
-        setActiveBoardState(prev => ({
-            ...prev,
-            [coords]: tile
-        }))
-    }, [])
-
-    /**
-     * Reveal everything around a 0 threat tile, and keep going from any other 0 threat tile
-     */
-    const boomExplode = (board: Record<string, TileState>, tile: TileState) => {
-        checkNeighbors(board, tile, (neighbor) => {
-            if (neighbor.isRevealed || neighbor.isFlagged) return;
-            neighbor.isRevealed = true;
-            updateTile(neighbor);
-            bumpRevealed();
-            if (neighbor.threat.level == 0) boomExplode(board, neighbor);
-        })
+    const saveDaily = (next: BoardState, result: Partial<DailyResult> = {}) => {
+        if (!isDaily || isReplay) return;
+        const tiles = Object.values(next);
+        setResults((prev) => ({...prev, [date]: {
+            ...prev[date],
+            revealed: tiles.filter((tile) => tile.isRevealed).map(String),
+            flagged: tiles.filter((tile) => tile.isFlagged).map(String),
+            ...result,
+        }}));
     }
 
-    const bumpRevealed = () => setTilesRevealed(prev => prev + 1);
+    const changeTiles = (prev: BoardState, tiles: TileState[], change: Partial<TileState>) => {
+        const next = {...prev};
+        tiles.forEach((tile) => {
+            next[tile.toString()] = Object.assign(Object.create(Object.getPrototypeOf(tile)), tile, change);
+        });
+        return next;
+    }
 
-    // win once every tile without a bomb is revealed
-    useEffect(() => {
-        if (gameState === 'in_game' && tilesRevealed === (dimensions.x * dimensions.y) - numBombs) {
-            setGameState('won');
-        }
-    }, [gameState, tilesRevealed, dimensions.x, dimensions.y, numBombs, setGameState])
+    // everyone starts a daily from the same open area
+    const startDaily = () => {
+        const { board, start } = createDailyBoard(date);
+        const opened = getOpened(board, start);
+        const next = changeTiles(board, opened, {isRevealed: true});
+        const now = Date.now();
+        setBoard(next);
+        setStartedAt(now);
+        setGameState('in_game');
+        saveDaily(next, {onTime: date === getToday(), startedAt: now});
+        playReveal(0, opened.length);
+    }
 
-    // reveal
-    const handleReveal = (e: any, tile: TileState) => {
-        e.preventDefault();
+    const handleReveal = (coords: string) => {
+        if (flagMode && !board[coords].isRevealed) return handleFlag(coords);
         if (gameState !== 'in_game') return;
-        if (tile.isRevealed) return;
-        if (tile.isFlagged) return; // no accidentally reevaling flagged tiles
+        if (board[coords].isRevealed || board[coords].isFlagged) return; // no accidentally revealing flagged tiles
 
-        // make new boards until this tile touches no bombs, keeping any flags
-        let board = activeBoardStateRef.current;
-        if (firstRevealRef.current && (tile.isBomb || tile.threat.level > 0)) {
-            const coords = `${tile.pos.x},${tile.pos.y}`;
-            while (initBoardStateRef.current[coords].isBomb || initBoardStateRef.current[coords].threat.level > 0) {
-                initBoard();
-                detectThreatLevels();
-            }
-            const flagged = Object.keys(board).filter((key) => board[key].isFlagged);
-            board = cloneBoard(initBoardStateRef.current);
-            flagged.forEach((key) => { board[key].isFlagged = true });
-            setActiveBoardState(board);
-            tile = board[coords];
+        // the first reveal always opens an area, so the bombs go down after it
+        let current = board;
+        if (!hasBombs) {
+            current = copyBoard(board);
+            plantBombs(current, dimensions.bombs, current[coords].pos);
         }
-        firstRevealRef.current = false;
-        lastRevealRef.current = tile;
-        
-        // game over
-        if (tile.isBomb) {
-            console.log("GAME OVER")
-            setGameState("game_over")
-            tile.isRevealed = true;
-            updateTile(tile);
+        const started = startedAt || Date.now();
+        setStartedAt(started);
+
+        const tile = current[coords];
+        const opened = getOpened(current, tile);
+        const next = changeTiles(current, opened, {isRevealed: true, isExploding: tile.isBomb});
+        const cleared = getCleared(next);
+        setBoard(next);
+
+        if (!tile.isBomb && cleared < 1) {
+            playReveal(tile.threat.level, opened.length);
+            saveDaily(next);
             return;
         }
-        
-        tile.isRevealed = true;
-        updateTile(tile);
-        bumpRevealed();
-        
-        if (tile.threat.level == 0) boomExplode(board, tile);
-    }
-    
-    // flag
-    const handleFlag = (e: any, tile: TileState) => {
-        e.preventDefault();
-        if (gameState !== 'in_game') return;
-        if (tile.isRevealed) return;
-        // if tile isnt already flagged, ensure it dont exceed bomb count
-        if (!tile.isFlagged) {
-            if ((flagsUsed+1) > numBombs) {
-                console.log("MAX FLAGS EXCEEDED. UNFLAG ONE TO FLAG THIS")
-                return;
-            }
-        }
 
-        tile.isFlagged = !tile.isFlagged;
-        updateTile(tile);
-        setFlagsUsed(prev => prev+ (tile.isFlagged ? 1 : -1));
+        const won = !tile.isBomb;
+        const time = Math.floor((Date.now() - started) / 1000);
+        setSeconds(time);
+        setGameState(won ? 'won' : 'game_over');
+        saveDaily(next, {done: {won, seconds: time, score: getScore(won, time, cleared)}});
+        finishGame(next, tile, won);
     }
 
-    // restart board to initial state
-    const restartGame = () => {
-        revealRunIdRef.current++;
-        setActiveBoardState(cloneBoard(initBoardStateRef.current));
-        setFlagsUsed(0);
-        setTilesRevealed(0);
-        setSeconds(0);
-        setShowResults(false);
-        setGameState("in_game");
-    }
-
-    const revealRunIdRef = useRef(0);
-
-    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-    /**
-     * Reveal the bombs one at a time, spreading out from the last revealed tile. Flagged bombs stay flagged.
-     */
-    const finishGame = useCallback(async () => {
-        const runId = ++revealRunIdRef.current;
-        const board = activeBoardStateRef.current;
-        const start = lastRevealRef.current?.pos ?? {x: 0, y: 0};
-        const distance = (tile: TileState) => Math.hypot(tile.pos.x - start.x, tile.pos.y - start.y);
-        const bombs = bombPositionsRef.current
-            .map((pos) => board[pos])
-            .filter((tile) => !tile.isRevealed && !tile.isFlagged)
+    /** Reveal the bombs one at a time, spreading out from the last revealed tile. Flagged bombs stay flagged. */
+    const finishGame = async (board: BoardState, start: TileState, won: boolean) => {
+        const runId = ++runIdRef.current;
+        const distance = (tile: TileState) => Math.hypot(tile.pos.x - start.pos.x, tile.pos.y - start.pos.y);
+        const bombs = Object.values(board)
+            .filter((tile) => tile.isBomb && !tile.isRevealed && !tile.isFlagged)
             .sort((a, b) => distance(a) - distance(b));
 
+        if (won) {
+            playWin();
+        } else {
+            playBoom();
+            shakeScreen();
+        }
         for (const bomb of bombs) {
             await sleep(Math.min(180, 3000 / bombs.length));
-            if (runId !== revealRunIdRef.current) return;
-            bomb.isRevealed = true;
-            updateTile(bomb);
+            if (runId !== runIdRef.current) return;
+            setBoard((prev) => changeTiles(prev, [prev[bomb.toString()]], {isRevealed: true, isExploding: !won}));
+            if (!won) {
+                playBoom();
+                shakeScreen();
+            }
         }
 
         await sleep(900);
-        if (runId === revealRunIdRef.current) setShowResults(true);
-    }, [updateTile]);
+        if (runId === runIdRef.current) setShowResults(true);
+    }
 
-    useEffect(() => {
-        if (gameState === "game_over" || gameState === "won") {
-            finishGame();
-        }
-    }, [gameState, finishGame]);
+    const handleFlag = (coords: string) => {
+        const tile = board[coords];
+        if (gameState !== 'in_game' || tile.isRevealed) return;
+        // never more flags than bombs
+        if (!tile.isFlagged && flagsUsed >= dimensions.bombs) return;
+
+        const next = changeTiles(board, [tile], {isFlagged: !tile.isFlagged});
+        setBoard(next);
+        saveDaily(next);
+        playFlag(!tile.isFlagged);
+    }
+
+    // tiles only redraw when they change, so they need handlers that stay the same
+    const handlersRef = useRef({handleReveal, handleFlag});
+    useEffect(() => { handlersRef.current = {handleReveal, handleFlag} });
+    const onReveal = useCallback((coords: string) => handlersRef.current.handleReveal(coords), []);
+    const onFlag = useCallback((coords: string) => handlersRef.current.handleFlag(coords), []);
+
+    const newGame = () => {
+        runIdRef.current++;
+        setupNewGame();
+    }
+
+    // the same board again
+    const restartGame = () => {
+        runIdRef.current++;
+        setBoard(changeTiles(board, Object.values(board), {isRevealed: false, isFlagged: false, isExploding: false}));
+        setStartedAt(0);
+        setSeconds(0);
+        setShowResults(false);
+        setGameState('in_game');
+    }
+
+    const replayDaily = () => {
+        newGame();
+        setIsReplay(true);
+    }
+
+    const changeSettings = (change: Partial<Settings>) => setSettings((prev) => ({...prev, ...change}));
+
+    const isOver = gameState === 'won' || gameState === 'game_over';
+    const isToday = date === today;
+    const isWide = dimensions.x * 29 + 40 > window.innerWidth;
+    const playAgain = !isDaily ? {label: 'New game', action: newGame}
+        : isToday ? {label: 'Free play', action: () => changeSettings({mode: 'free'})}
+        : {label: 'Play again', action: replayDaily};
+    const linkClass = "cursor-pointer disabled:cursor-default disabled:opacity-30";
 
     return (
-        <div className="text-2xl flex flex-col items-center gap-4">
-            <div className="flex flex-wrap justify-center gap-2 text-xl">
-                {(Object.keys(DIFFICULTIES) as Difficulty[]).map((name) => (
-                    <button key={name} onClick={() => setDifficulty(name)} aria-pressed={name === difficulty} className={`cursor-pointer rounded-sm px-4 py-1 capitalize text-white hover:opacity-90 active:scale-95 ${name === difficulty ? 'bg-black' : 'bg-neutral-500'}`}>{name}</button>
-                ))}
-            </div>
-            <div className="w-fit">
-                <div className="flex items-center justify-between gap-4 pb-2">
-                    <div className="flex items-center gap-2 text-3xl tabular-nums">
+        <div className="text-2xl flex w-full flex-col items-center gap-4">
+            <BoardOptions settings={settings} onChange={changeSettings} date={date} today={today} onDate={setDate} streak={streak} />
+            <div className="board-area" style={{'--columns': dimensions.x, '--rows': dimensions.y} as CSSProperties}>
+                <div className="flex items-center justify-between gap-4 pb-2 text-3xl tabular-nums">
+                    <div className="flex items-center gap-2">
                         <img src={hourglass} alt="time" className="h-8" />
-                        {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}
+                        {formatTime(seconds)}
                     </div>
-                    <div className="flex items-center gap-2 text-3xl tabular-nums">
+                    <button onClick={() => setFlagMode(!flagMode)} aria-pressed={flagMode} title="Tap to place flags" className={`flex cursor-pointer items-center gap-2 rounded-sm px-3 py-1 ${flagMode ? 'bg-amber-300' : 'bg-neutral-200'}`}>
                         <img src={flag} alt="flags left" className="h-8" />
-                        {numBombs - flagsUsed}
+                        {dimensions.bombs - flagsUsed}
+                    </button>
+                </div>
+                <div className="board-scroll">
+                    <div className={`board ${isWide ? 'is-wide' : ''} relative grid w-fit gap-px rounded-lg border-4 border-black bg-black`}>
+                        {Object.values(board).map((tile) => (
+                            <Tile key={tile.toString()} tile={tile} isGameOver={gameState === 'game_over'} onReveal={onReveal} onFlag={onFlag} />
+                        ))}
+                        {gameState === 'idle' && (
+                            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white/85 p-4 text-center">
+                                <div className="text-3xl font-bold">{isToday ? "Today's board" : `Board from ${date}`}</div>
+                                <div className="text-lg">{isToday ? 'Same board for everyone. One try. Clear it fast without a single guess.' : 'Old boards do not count for your streak.'}</div>
+                                <button onClick={startDaily} className="cursor-pointer rounded-sm bg-[#558062] px-8 py-3 text-3xl font-bold text-white hover:opacity-90 active:scale-95">Start</button>
+                            </div>
+                        )}
                     </div>
                 </div>
-                <div 
-                style={{'--columns': dimensions.x, '--rows': dimensions.y, gridTemplateColumns: `repeat(${dimensions.x}, var(--tile))`} as CSSProperties}
-                className={`board relative grid w-fit gap-px rounded-lg border-4 border-black bg-black ${gameState === 'game_over' ? 'board-shake' : ''}`}>
-                    {Object.values(activeBoardState).map((tile) => (
-                        <Tile key={tile.pos.x+","+tile.pos.y} tile={tile} onFlag={handleFlag} onReveal={handleReveal}/>
-                    ))}
-                    {showResults && (
-                        <div role="status" className="end-overlay absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-white/85 text-center">
-                            <img src={gameState === 'won' ? smile : cloud} alt="" className="h-1/4" />
-                            <div className="text-4xl sm:text-5xl font-bold">{gameState === 'won' ? 'You win!' : 'Boom! You lose'}</div>
-                            <button onClick={setupNewGame} className="cursor-pointer rounded-sm bg-[#558062] px-8 py-3 text-3xl font-bold text-white hover:opacity-90 active:scale-95">New game</button>
-                        </div>
+                <div className="flex justify-between gap-4 pt-2">
+                    {isDaily ? (
+                        <span className="text-lg">New board every day at midnight</span>
+                    ) : (
+                        <>
+                            <button onClick={restartGame} disabled={!startedAt} className={linkClass}>Restart game</button>
+                            <button onClick={newGame} className={linkClass}>New game</button>
+                        </>
                     )}
-                </div>
-                <div className="flex justify-between pt-2">
-                    <button onClick={restartGame} className="cursor-pointer">Restart game</button>
-                    <button onClick={setupNewGame} className="cursor-pointer">New game</button>
+                    {isOver && isDaily && <button onClick={() => setShowResults(true)} className={linkClass}>Results</button>}
                 </div>
             </div>
+            {showResults && isOver && (
+                <Results
+                    won={gameState === 'won'} seconds={seconds} cleared={getCleared(board)} streak={streak}
+                    daily={done && {date, done}}
+                    playAgainLabel={playAgain.label} onPlayAgain={playAgain.action} onClose={() => setShowResults(false)}
+                />
+            )}
         </div>
     )
+}
+
+/** `structuredClone` drops the tile methods, so copy each tile instead */
+function copyBoard(board: BoardState): BoardState {
+    return Object.fromEntries(Object.entries(board).map(([coords, tile]) => [
+        coords, Object.assign(Object.create(Object.getPrototypeOf(tile)), tile, {threat: {...tile.threat}}),
+    ]));
 }
