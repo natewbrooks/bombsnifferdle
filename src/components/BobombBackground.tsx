@@ -1,4 +1,4 @@
-const LANES = 24;
+const LANES = 10;
 const BOMBS_PER_LANE = 9;
 
 const BOMB_SIZE = 216;

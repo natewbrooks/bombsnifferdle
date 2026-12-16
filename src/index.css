@@ -32,3 +32,43 @@
     transform: translateX(-150vw);
   }
 }
+
+.explosion {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fde047 25%, #f97316 50%, #dc2626 65%, transparent 72%);
+  pointer-events: none;
+  animation: explode 0.6s ease-out forwards;
+}
+
+@keyframes explode {
+  from {
+    transform: scale(0);
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* waits for the bombs to finish going off */
+.end-overlay {
+  animation: end-overlay-in 0.3s 1.4s both;
+}
+
+@keyframes end-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explosion {
+    display: none;
+  }
+}

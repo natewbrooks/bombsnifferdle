@@ -8,10 +8,10 @@ function App() {
       <GameStateProvider>
          <div className='p-8'>
             <header className={`flex w-full justify-center items-center`}>
-                  <h1 className='text-4xl font-sans font-bold'>Bombsnifferdle</h1>
+                  <h1 className='text-6xl font-sans font-bold'>Bombsnifferdle</h1>
             </header>
                <BombombBackground bombomb={bombomb}/>
-            <main className='flex items-center justify-center pt-20'>
+            <main className='flex items-center justify-center pt-10'>
                   <Board/>
             </main>
          </div>

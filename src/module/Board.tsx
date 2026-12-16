@@ -232,18 +232,24 @@ export default function Board() {
     }, [gameState, finishGame]);
 
     return (
-        <div>
+        <div className="text-2xl">
             <div>state: {gameState}</div>
             <div className="flex justify-between">
                 <button onClick={restartGame} className="cursor-pointer">Restart game</button>
-                <button onClick={setupNewGame} className="cursor-pointer1">New game</button>
+                <button onClick={setupNewGame} className="cursor-pointer">New game</button>
             </div>
             <div 
             style={{grid: "grid-template", gridTemplateColumns: `repeat(${dimensions.x}, minmax(0, 1fr))`}}
-            className={`grid w-fit gap-0.5 place-items-center justify-items-center`}>
+            className={`relative grid w-fit gap-0.5 place-items-center justify-items-center`}>
                 {Object.values(activeBoardState).map((tile) => (
                     <Tile key={tile.pos.x+","+tile.pos.y} tile={tile} onFlag={handleFlag} onReveal={handleReveal}/>
                 ))}
+                {(gameState === 'won' || gameState === 'game_over') && (
+                    <div role="status" className="end-overlay absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 rounded-sm bg-white/80">
+                        <div className="text-6xl font-bold">{gameState === 'won' ? 'You win!' : 'Boom! You lose'}</div>
+                        <button onClick={setupNewGame} className="cursor-pointer rounded-sm bg-blue-400 px-8 py-4 text-3xl font-bold hover:opacity-90 active:scale-95">New game</button>
+                    </div>
+                )}
             </div>
         </div>
     )
