@@ -74,6 +74,6 @@ test('countdown to midnight', () => {
 
 test('share text', () => {
     assert.equal(getShareText('2026-12-16', {won: false, seconds: 65, score: 250}, 0.52, 0),
-        'Bombsnifferdle #318\n🔥 Singed - 250/1000\n🟩🟩🟩🟩🟩💥⬜⬜⬜⬜\n⏱️ 01:05\nhttps://natewbrooks.github.io/bombsnifferdle/')
+        'Bombsnifferdle #318\n🔥 Singed - 250/1000\n🟩🟩🟩🟩🟩💥⬜⬜⬜⬜\n⏱️ 01:05\nhttps://natewbrooks.com/bombsnifferdle/')
     assert.match(getShareText('2026-12-16', {won: true, seconds: 65, score: 870}, 1, 3), /🏆 Master Sniffer - 870\/1000\n(🟩){10}\n⏱️ 01:05 🔥 3/u)
 })

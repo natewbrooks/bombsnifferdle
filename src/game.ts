@@ -65,7 +65,7 @@ export const getShareText = (date: string, done: NonNullable<DailyResult['done']
         `${rank.emoji} ${rank.name} - ${done.score}/1000`,
         '🟩'.repeat(squares) + (done.won ? '' : '💥' + '⬜'.repeat(Math.max(0, 9 - squares))),
         `⏱️ ${formatTime(done.seconds)}${streak > 0 ? ` 🔥 ${streak}` : ''}`,
-        'https://natewbrooks.github.io/bombsnifferdle/',
+        'https://natewbrooks.com/bombsnifferdle/',
     ].join('\n');
 }
 
